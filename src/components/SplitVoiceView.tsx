@@ -631,7 +631,7 @@ export function SplitVoiceView({ initialBottomLang, embedded = false, onBack }: 
       className={
         embedded
           ? 'relative flex h-full w-full flex-col overflow-hidden'
-          : 'fixed inset-0 z-30 flex flex-col'
+          : 'fixed inset-0 z-50 flex flex-col'
       }
     >
       {/* Top Half — Rotated 180° to face the person opposite you */}

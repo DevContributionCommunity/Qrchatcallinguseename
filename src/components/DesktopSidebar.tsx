@@ -4,6 +4,7 @@ import {
   Home,
   MessageSquare,
   Mic,
+  Puzzle,
   QrCode,
   ScanLine,
   Settings,
@@ -15,6 +16,7 @@ import { getAvatarGradient, getInitials } from '../utils/chatStorage';
 interface DesktopSidebarProps {
   activeTab: AppTab;
   splitVoiceOpen: boolean;
+  extensionRunning?: boolean;
   currentUser: UserProfile | null;
   totalUnread: number;
   onlineCount: number;
@@ -31,6 +33,7 @@ interface DesktopSidebarProps {
 export function DesktopSidebar({
   activeTab,
   splitVoiceOpen,
+  extensionRunning = false,
   currentUser,
   totalUnread,
   onlineCount,
@@ -49,6 +52,7 @@ export function DesktopSidebar({
     icon: typeof Home;
     active: boolean;
     badge?: number;
+    liveDot?: boolean;
     onClick: () => void;
   }> = [
     {
@@ -73,6 +77,14 @@ export function DesktopSidebar({
       active: !splitVoiceOpen && activeTab === 'online',
       badge: onlineCount > 0 ? onlineCount : undefined,
       onClick: () => onSelectTab('online'),
+    },
+    {
+      id: 'extensions',
+      label: 'Extension',
+      icon: Puzzle,
+      active: !splitVoiceOpen && activeTab === 'extensions',
+      liveDot: extensionRunning,
+      onClick: () => onSelectTab('extensions'),
     },
     {
       id: 'scan',
@@ -157,7 +169,7 @@ export function DesktopSidebar({
                 <span className="truncate whitespace-nowrap">{item.label}</span>
               </span>
 
-              {typeof item.badge === 'number' && (
+              {typeof item.badge === 'number' ? (
                 <span
                   className={`flex h-5 min-w-[20px] shrink-0 items-center justify-center rounded-full px-1.5 text-[10px] font-semibold ${
                     item.id === 'chats'
@@ -167,6 +179,13 @@ export function DesktopSidebar({
                 >
                   {item.badge > 99 ? '99+' : item.badge}
                 </span>
+              ) : (
+                item.liveDot && (
+                  <span
+                    aria-label="Running in background"
+                    className="h-2 w-2 shrink-0 rounded-full bg-emerald-500 animate-pulse"
+                  />
+                )
               )}
             </button>
           );

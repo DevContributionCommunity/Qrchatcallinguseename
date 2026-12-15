@@ -121,7 +121,14 @@ export type PeerConnectionState =
 
 export type NodeStatus = 'initializing' | 'ready' | 'offline' | 'error';
 
-export type AppTab = 'qr' | 'scan' | 'chats' | 'online';
+export type AppTab = 'qr' | 'scan' | 'chats' | 'online' | 'extensions';
+
+export interface ExtensionSite {
+  id: string;
+  name: string;
+  url: string;
+  createdAt: number;
+}
 
 export type ThemeMode = 'dark' | 'light';
 

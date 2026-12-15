@@ -1,8 +1,10 @@
 import {
+  ChevronDown,
   Download,
   Globe,
   MessageSquare,
   Mic,
+  Puzzle,
   QrCode,
   ScanLine,
   Settings,
@@ -14,6 +16,7 @@ import { ChatDetailsPanel } from './components/ChatDetailsPanel';
 import { ChatHistoryView } from './components/ChatHistoryView';
 import { ChatRoomView } from './components/ChatRoomView';
 import { DesktopSidebar } from './components/DesktopSidebar';
+import { ExtensionsView } from './components/ExtensionsView';
 import { InstallGuideModal } from './components/InstallGuideModal';
 import { MyQRView } from './components/MyQRView';
 import { OnlineUsersView } from './components/OnlineUsersView';
@@ -30,6 +33,7 @@ import type {
   AppearanceSettings,
   AppTab,
   BgPresetId,
+  ExtensionSite,
   FontPresetId,
   ImagePrivacySettings,
   ImageSource,
@@ -47,6 +51,7 @@ import {
   readInitialUrlTarget,
   saveDeleteProtection,
 } from './utils/chatStorage';
+import { loadExtensionSites, saveExtensionSites } from './utils/extensionStorage';
 import {
   applyAppearanceToDocument,
   loadAppearanceSettings,
@@ -159,6 +164,23 @@ export default function App() {
     peerName: string;
   } | null>(null);
   const [notifAllowVersion, setNotifAllowVersion] = useState(0);
+  const [extensionSites, setExtensionSites] = useState<ExtensionSite[]>(() =>
+    loadExtensionSites()
+  );
+  const [runningExtensionId, setRunningExtensionId] = useState<string | null>(null);
+
+  useEffect(() => {
+    saveExtensionSites(extensionSites);
+  }, [extensionSites]);
+
+  const handleAddExtensionSite = useCallback((site: ExtensionSite) => {
+    setExtensionSites((prev) => [site, ...prev]);
+  }, []);
+
+  const handleRemoveExtensionSite = useCallback((id: string) => {
+    setExtensionSites((prev) => prev.filter((s) => s.id !== id));
+    setRunningExtensionId((cur) => (cur === id ? null : cur));
+  }, []);
 
   useEffect(() => {
     setOpenImageRequestId(null);
@@ -575,10 +597,11 @@ export default function App() {
         </main>
       ) : isDesktop && !guestLocked ? (
         /* Desktop & PC Multi-Pane Workspace */
-        <div className="flex h-[100dvh] w-full overflow-hidden">
+        <div className="relative z-20 flex h-[100dvh] w-full overflow-hidden">
           <DesktopSidebar
             activeTab={activeTab}
             splitVoiceOpen={splitVoiceOpen}
+            extensionRunning={Boolean(runningExtensionId)}
             currentUser={currentUser}
             totalUnread={totalUnread}
             onlineCount={onlineUsers.length}
@@ -587,6 +610,10 @@ export default function App() {
             isInstallable={isInstallable}
             onSelectTab={(tab) => {
               setSplitVoiceOpen(false);
+              if (tab === 'extensions' && activeTab === 'extensions' && !splitVoiceOpen && runningExtensionId) {
+                setActiveTab('chats');
+                return;
+              }
               setActiveTab(tab);
               if (tab !== 'chats') {
                 setActivePeerId(null);
@@ -832,14 +859,14 @@ export default function App() {
       ) : (
         /* Mobile & PWA Single-Screen Stack (unchanged responsive experience) */
         <>
-          {/* Top Navigation Header: Brand + My QR / Scan / Self + Install + Profile */}
-          {!activeThread && (
+          {/* Top Navigation Header: Brand + My QR / Scan / Self + Install + Profile (hidden on Extension tab for full view) */}
+          {!activeThread && activeTab !== 'extensions' && (
             <header
               style={{
                 backgroundColor: 'var(--app-header)',
                 borderColor: 'var(--app-border)',
               }}
-              className="pt-safe sticky top-0 z-20 border-b backdrop-blur-md"
+              className="pt-safe sticky top-0 z-30 border-b backdrop-blur-md"
             >
               <div className="mx-auto flex h-14 w-full max-w-5xl items-center justify-between gap-1.5 px-2.5 sm:gap-4 sm:px-8 lg:h-16">
                 <a
@@ -948,7 +975,7 @@ export default function App() {
 
           {/* Main Home Content */}
           {!activeThread && (
-            <main className="flex flex-1 flex-col pb-24">
+            <main className="relative z-20 flex flex-1 flex-col pb-24">
               {activeTab === 'chats' && (
                 <ChatHistoryView
                   threads={sortedThreads}
@@ -1009,7 +1036,7 @@ export default function App() {
             </main>
           )}
 
-          {/* Bottom Tab Bar: Chats · Online · Settings */}
+          {/* Bottom Tab Bar: Chats · Online · Extension · Settings */}
           {!activeThread && (
             <nav
               aria-label="Bottom Navigation"
@@ -1017,26 +1044,33 @@ export default function App() {
                 backgroundColor: 'var(--app-header)',
                 borderColor: 'var(--app-border)',
               }}
-              className="pb-safe fixed bottom-0 left-0 right-0 z-20 border-t backdrop-blur-md"
+              className="pb-safe fixed bottom-0 left-0 right-0 z-40 border-t backdrop-blur-md"
             >
-              <div className="mx-auto grid h-16 max-w-2xl grid-cols-3 items-center px-2 sm:px-5">
+              <div className="mx-auto grid h-16 max-w-2xl grid-cols-4 items-center px-1 sm:px-5">
                 <button
                   type="button"
                   onClick={() => setActiveTab('chats')}
-                  className={`flex h-full items-center justify-center gap-2 transition-colors ${
+                  className={`flex h-full flex-col items-center justify-center gap-0.5 transition-colors sm:flex-row sm:gap-2 ${
                     activeTab === 'chats'
                       ? 'text-fuchsia-600 dark:text-fuchsia-400'
                       : 'text-[var(--app-text-muted)] hover:text-[var(--app-text)]'
                   }`}
                 >
-                  <MessageSquare
-                    className="h-5 w-5"
-                    strokeWidth={activeTab === 'chats' ? 2.2 : 1.8}
-                    aria-hidden="true"
-                  />
-                  <span className="text-sm font-medium">Chats</span>
+                  <span className="relative">
+                    <MessageSquare
+                      className="h-5 w-5"
+                      strokeWidth={activeTab === 'chats' ? 2.2 : 1.8}
+                      aria-hidden="true"
+                    />
+                    {totalUnread > 0 && (
+                      <span className="absolute -right-2 -top-1 rounded-full bg-fuchsia-500 px-1 text-[9px] font-bold leading-tight tabular-nums text-white sm:hidden">
+                        {totalUnread > 9 ? '9+' : totalUnread}
+                      </span>
+                    )}
+                  </span>
+                  <span className="text-[11px] font-medium sm:text-sm">Chats</span>
                   {totalUnread > 0 && (
-                    <span className="rounded-full bg-fuchsia-500/20 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-fuchsia-700 dark:text-fuchsia-200">
+                    <span className="hidden rounded-full bg-fuchsia-500/20 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-fuchsia-700 dark:text-fuchsia-200 sm:inline">
                       {totalUnread}
                     </span>
                   )}
@@ -1045,19 +1079,24 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setActiveTab('online')}
-                  className={`flex h-full items-center justify-center gap-2 transition-colors ${
+                  className={`flex h-full flex-col items-center justify-center gap-0.5 transition-colors sm:flex-row sm:gap-2 ${
                     activeTab === 'online'
                       ? 'text-emerald-600 dark:text-emerald-400'
                       : 'text-[var(--app-text-muted)] hover:text-[var(--app-text)]'
                   }`}
                 >
-                  <Globe
-                    className="h-5 w-5"
-                    strokeWidth={activeTab === 'online' ? 2.2 : 1.8}
-                    aria-hidden="true"
-                  />
-                  <span className="text-sm font-medium">Online</span>
-                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-emerald-700 dark:text-emerald-300">
+                  <span className="relative">
+                    <Globe
+                      className="h-5 w-5"
+                      strokeWidth={activeTab === 'online' ? 2.2 : 1.8}
+                      aria-hidden="true"
+                    />
+                    <span className="absolute -right-2.5 -top-1 rounded-full bg-emerald-500/20 px-1 text-[9px] font-bold leading-tight tabular-nums text-emerald-700 dark:text-emerald-300 sm:hidden">
+                      {onlineUsers.length}
+                    </span>
+                  </span>
+                  <span className="text-[11px] font-medium sm:text-sm">Online</span>
+                  <span className="hidden items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-emerald-700 dark:text-emerald-300 sm:inline-flex">
                     <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
                     {onlineUsers.length}
                   </span>
@@ -1065,9 +1104,47 @@ export default function App() {
 
                 <button
                   type="button"
+                  onClick={() => {
+                    if (activeTab === 'extensions' && runningExtensionId) {
+                      setActiveTab('chats');
+                    } else {
+                      setActiveTab('extensions');
+                    }
+                  }}
+                  aria-label={
+                    activeTab === 'extensions' && runningExtensionId
+                      ? 'Minimize extension to background'
+                      : 'Open extensions'
+                  }
+                  className={`flex h-full flex-col items-center justify-center gap-0.5 transition-colors sm:flex-row sm:gap-2 ${
+                    activeTab === 'extensions'
+                      ? 'text-violet-600 dark:text-violet-300'
+                      : 'text-[var(--app-text-muted)] hover:text-[var(--app-text)]'
+                  }`}
+                >
+                  <span className="relative">
+                    <Puzzle
+                      className="h-5 w-5"
+                      strokeWidth={activeTab === 'extensions' ? 2.2 : 1.8}
+                      aria-hidden="true"
+                    />
+                    {runningExtensionId && (
+                      <span
+                        aria-label="Running in background"
+                        className="absolute -right-2 -top-1 flex items-center justify-center rounded-full bg-emerald-500 p-0.5 text-white shadow-xs"
+                      >
+                        <ChevronDown className="h-2.5 w-2.5" aria-hidden="true" />
+                      </span>
+                    )}
+                  </span>
+                  <span className="text-[11px] font-medium sm:text-sm">Extension</span>
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => setShowSettingsModal(true)}
                   aria-label="Open settings"
-                  className={`relative flex h-full items-center justify-center gap-2 transition-colors ${
+                  className={`relative flex h-full flex-col items-center justify-center gap-0.5 transition-colors sm:flex-row sm:gap-2 ${
                     showSettingsModal
                       ? 'text-violet-600 dark:text-violet-300'
                       : 'text-[var(--app-text-muted)] hover:text-[var(--app-text)]'
@@ -1086,7 +1163,7 @@ export default function App() {
                       />
                     )}
                   </span>
-                  <span className="text-sm font-medium">Settings</span>
+                  <span className="text-[11px] font-medium sm:text-sm">Settings</span>
                 </button>
               </div>
             </nav>
@@ -1168,7 +1245,7 @@ export default function App() {
             borderColor: 'var(--app-border)',
             color: 'var(--app-text)',
           }}
-          className="fixed left-4 right-4 top-16 z-50 mx-auto flex max-w-sm items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-sm shadow-2xl"
+          className="fixed left-4 right-4 top-16 z-[60] mx-auto flex max-w-sm items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-sm shadow-2xl"
         >
           <span className="truncate">{incomingNotice.peerName} sent a message</span>
           <div className="flex shrink-0 items-center gap-1">
@@ -1194,11 +1271,44 @@ export default function App() {
         </div>
       )}
 
+      {/* Visual shield separating z-10 live Extension from z-20 BlinkQR chat UI without triggering occlusion throttling */}
+      {!guestLocked &&
+        !guestErased &&
+        Boolean(runningExtensionId) &&
+        !(activeTab === 'extensions' && !activeThread && !splitVoiceOpen) && (
+          <div
+            aria-hidden="true"
+            style={{ backgroundColor: 'var(--app-bg)', opacity: 0.999 }}
+            className="pointer-events-none fixed inset-0 z-[15]"
+          />
+        )}
+
+      {/* Persistent Extension Host (stays painted & foreground-active behind chat UI when minimized) */}
+      {!guestLocked &&
+        !guestErased &&
+        ((activeTab === 'extensions' && !activeThread && !splitVoiceOpen) ||
+          Boolean(runningExtensionId)) && (
+          <ExtensionsView
+            isVisible={activeTab === 'extensions' && !activeThread && !splitVoiceOpen}
+            isDesktop={isDesktop}
+            sites={extensionSites}
+            runningSiteId={runningExtensionId}
+            onAddSite={handleAddExtensionSite}
+            onRemoveSite={handleRemoveExtensionSite}
+            onSelectRunningSite={setRunningExtensionId}
+            onMinimizeToBackground={() => setActiveTab('chats')}
+            onCloseCompletely={() => {
+              setRunningExtensionId(null);
+              setActiveTab('chats');
+            }}
+          />
+        )}
+
       {/* Offline Banner */}
       {!isOnline && (
         <div
           role="status"
-          className="fixed bottom-20 left-4 z-50 rounded-xl border border-amber-500/35 bg-amber-950/90 px-3.5 py-2 text-xs font-medium text-amber-100 shadow-lg backdrop-blur-sm"
+          className="fixed bottom-20 left-4 z-[60] rounded-xl border border-amber-500/35 bg-amber-950/90 px-3.5 py-2 text-xs font-medium text-amber-100 shadow-lg backdrop-blur-sm"
         >
           You are offline — messages & photos will deliver when back online.
         </div>

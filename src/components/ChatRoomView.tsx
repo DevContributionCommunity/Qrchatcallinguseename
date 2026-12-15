@@ -967,7 +967,7 @@ export function ChatRoomView({
       className={
         embedded
           ? 'relative flex h-full w-full min-w-0 flex-col overflow-hidden'
-          : `fixed left-0 right-0 z-30 flex flex-col ${viewportBox ? '' : 'inset-y-0'}`
+          : `fixed left-0 right-0 z-50 flex flex-col ${viewportBox ? '' : 'inset-y-0'}`
       }
     >
       {/* Compact Top Bar — explicit z-50 above main message list so 3-dot dropdown always stays in front */}
