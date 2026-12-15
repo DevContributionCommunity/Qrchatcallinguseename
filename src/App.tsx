@@ -207,6 +207,13 @@ export default function App() {
     [extensionSites, mainExtensionId, pinnedExtensionId]
   );
 
+  const handlePinMainExtensionInPlace = useCallback(() => {
+    if (mainExtensionId) {
+      setPinnedExtensionId(mainExtensionId);
+      setMainExtensionId(null);
+    }
+  }, [mainExtensionId]);
+
   const handleMinimizeExtensionToPopup = useCallback(() => {
     if (!pinnedExtensionId && mainExtensionId) {
       setPinnedExtensionId(mainExtensionId);
@@ -223,6 +230,25 @@ export default function App() {
     setPinnedExtensionId(null);
   }, []);
 
+  const isExtensionSurfaceVisible =
+    !guestLocked &&
+    !guestErased &&
+    activeTab === 'extensions' &&
+    !activePeerId &&
+    !splitVoiceOpen &&
+    !showSettingsModal &&
+    !showProfileModal &&
+    !showInstallGuide;
+
+  // Automatically promote any running main Extension site to the floating top popup
+  // whenever the user navigates to Chats, Online, Settings, or opens a chat—no drop-down click required.
+  useEffect(() => {
+    if (!isExtensionSurfaceVisible && mainExtensionId && !pinnedExtensionId) {
+      setPinnedExtensionId(mainExtensionId);
+      setMainExtensionId(null);
+    }
+  }, [isExtensionSurfaceVisible, mainExtensionId, pinnedExtensionId]);
+
   useEffect(() => {
     setOpenImageRequestId(null);
   }, [activePeerId]);
@@ -231,6 +257,10 @@ export default function App() {
   const chatInnerBackRef = useRef<(() => boolean) | null>(null);
   const pushedCountRef = useRef(0);
   const ignoreNextPopRef = useRef(0);
+  const hasLoadedExtensionRef = useRef(false);
+  if (hasRunningExtension) {
+    hasLoadedExtensionRef.current = true;
+  }
   const latestUiStateRef = useRef({
     showInstallGuide,
     showSettingsModal,
@@ -276,14 +306,21 @@ export default function App() {
         pushedCountRef.current += 1;
         window.history.pushState({ blinkqrLayer: pushedCountRef.current }, '');
       }
-    } else if (desiredHistoryDepth < prev && pushedCountRef.current > desiredHistoryDepth) {
-      // Closed via UI button or swipe gesture -> pop synthetic history entries silently
+    } else if (
+      desiredHistoryDepth < prev &&
+      pushedCountRef.current > desiredHistoryDepth &&
+      !hasRunningExtension &&
+      !hasLoadedExtensionRef.current
+    ) {
+      // Closed via UI button or swipe gesture -> pop synthetic history entries silently.
+      // Never call history.go() once an Extension iframe has been used, because iframes share
+      // session history with window.history and history.go(-1) would back-navigate & stop playback.
       const diff = pushedCountRef.current - desiredHistoryDepth;
       pushedCountRef.current = desiredHistoryDepth;
       ignoreNextPopRef.current += diff;
       window.history.go(-diff);
     }
-  }, [desiredHistoryDepth, isDesktop]);
+  }, [desiredHistoryDepth, hasRunningExtension, isDesktop]);
 
   useEffect(() => {
     const onPopState = () => {
@@ -1321,10 +1358,9 @@ export default function App() {
       {/* Persistent Extension Host (keeps pinned popup site live everywhere, even while using other extension sites) */}
       {!guestLocked &&
         !guestErased &&
-        ((activeTab === 'extensions' && !activeThread && !splitVoiceOpen) ||
-          hasRunningExtension) && (
+        (isExtensionSurfaceVisible || hasRunningExtension) && (
           <ExtensionsView
-            isVisible={activeTab === 'extensions' && !activeThread && !splitVoiceOpen}
+            isVisible={isExtensionSurfaceVisible}
             isDesktop={isDesktop}
             sites={extensionSites}
             mainSiteId={mainExtensionId}
@@ -1332,6 +1368,7 @@ export default function App() {
             onAddSite={handleAddExtensionSite}
             onRemoveSite={handleRemoveExtensionSite}
             onSelectSite={handleSelectExtensionSite}
+            onPinMainInPlace={handlePinMainExtensionInPlace}
             onMinimizeToPopup={handleMinimizeExtensionToPopup}
             onStopMainSite={handleStopMainExtension}
             onStopPinnedSite={handleStopPinnedExtension}

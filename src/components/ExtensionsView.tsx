@@ -5,6 +5,7 @@ import {
   Link2,
   Maximize2,
   Minimize2,
+  PictureInPicture2,
   Plus,
   Puzzle,
   RotateCw,
@@ -30,6 +31,7 @@ interface ExtensionsViewProps {
   onAddSite: (site: ExtensionSite) => void;
   onRemoveSite: (id: string) => void;
   onSelectSite: (id: string) => void;
+  onPinMainInPlace: () => void;
   onMinimizeToPopup: () => void;
   onStopMainSite: () => void;
   onStopPinnedSite: () => void;
@@ -56,6 +58,7 @@ export function ExtensionsView({
   onAddSite,
   onRemoveSite,
   onSelectSite,
+  onPinMainInPlace,
   onMinimizeToPopup,
   onStopMainSite,
   onStopPinnedSite,
@@ -320,10 +323,10 @@ export function ExtensionsView({
                   onClick={onStopPinnedSite}
                   aria-label={`Stop ${pinnedSite.name} popup`}
                   title={`Stop ${pinnedSite.name} popup`}
-                  className="flex h-7 items-center gap-1 rounded-lg border border-emerald-500/35 bg-emerald-500/12 px-2 text-[11px] font-medium text-emerald-700 transition-colors hover:bg-rose-500/15 hover:border-rose-500/35 hover:text-rose-600 dark:text-emerald-300 dark:hover:text-rose-300"
+                  className="flex h-7 items-center gap-1 rounded-lg border border-emerald-500/35 bg-emerald-500/12 px-1.5 sm:px-2 text-[11px] font-medium text-emerald-700 transition-colors hover:bg-rose-500/15 hover:border-rose-500/35 hover:text-rose-600 dark:text-emerald-300 dark:hover:text-rose-300"
                 >
                   <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                  <span className="max-w-[70px] truncate">{pinnedSite.name}</span>
+                  <span className="max-w-[52px] sm:max-w-[70px] truncate">{pinnedSite.name}</span>
                   <X className="h-3 w-3 shrink-0" aria-hidden="true" />
                 </button>
               )}
@@ -340,7 +343,7 @@ export function ExtensionsView({
                     }
                     aria-label="Reload active site"
                     title="Reload site"
-                    className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--app-text-muted)] transition-colors hover:bg-black/5 hover:text-[var(--app-text)] dark:hover:bg-white/10"
+                    className="flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-lg text-[var(--app-text-muted)] transition-colors hover:bg-black/5 hover:text-[var(--app-text)] dark:hover:bg-white/10"
                   >
                     <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
                   </button>
@@ -351,10 +354,21 @@ export function ExtensionsView({
                     rel="noopener noreferrer"
                     aria-label="Open site in new tab"
                     title="Open in browser tab"
-                    className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--app-text-muted)] transition-colors hover:bg-black/5 hover:text-[var(--app-text)] dark:hover:bg-white/10"
+                    className="hidden sm:flex h-8 w-8 items-center justify-center rounded-lg text-[var(--app-text-muted)] transition-colors hover:bg-black/5 hover:text-[var(--app-text)] dark:hover:bg-white/10"
                   >
                     <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
                   </a>
+
+                  <button
+                    type="button"
+                    onClick={onPinMainInPlace}
+                    aria-label={`Pin ${mainSite.name} to top popup`}
+                    title="Pin to top popup here"
+                    className="flex h-7 sm:h-8 items-center gap-1 rounded-lg border border-violet-500/30 bg-violet-500/12 px-1.5 sm:px-2 text-[11px] font-medium text-violet-700 transition-colors hover:bg-violet-500/20 dark:text-violet-300"
+                  >
+                    <PictureInPicture2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span className="hidden sm:inline">Top popup</span>
+                  </button>
                 </>
               )}
 
@@ -363,7 +377,7 @@ export function ExtensionsView({
                 onClick={handleMinimize}
                 aria-label={mainSite ? 'Minimize to corner popup' : 'Back to chats'}
                 title={mainSite ? 'Minimize to corner popup' : 'Back to chats'}
-                className={`flex h-8 items-center gap-1 rounded-lg border px-2 text-[11px] font-medium transition-colors ${
+                className={`flex h-7 sm:h-8 items-center gap-1 rounded-lg border px-1.5 sm:px-2 text-[11px] font-medium transition-colors ${
                   mainSite || pinnedSite
                     ? 'border-emerald-500/35 bg-emerald-500/12 text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300'
                     : 'border-[var(--app-border)] bg-[var(--app-surface-2)] text-[var(--app-text-muted)] hover:text-[var(--app-text)]'
@@ -381,7 +395,7 @@ export function ExtensionsView({
                   onClick={onStopMainSite}
                   aria-label="Close current site"
                   title="Close site"
-                  className="flex h-8 w-8 items-center justify-center rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-600 transition-colors hover:bg-rose-500/20 dark:text-rose-300"
+                  className="flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-600 transition-colors hover:bg-rose-500/20 dark:text-rose-300"
                 >
                   <X className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
@@ -735,10 +749,15 @@ export function ExtensionsView({
                     ? {
                         width: `${viewportSize.width}px`,
                         height: `${viewportSize.height}px`,
-                        transform: `translate(${-hostOffsetX}px, ${-hostOffsetY}px) scale(${hostScale})`,
+                        transform: `translate3d(${-hostOffsetX}px, ${-hostOffsetY}px, 0px) scale(${hostScale})`,
                         transformOrigin: 'top left',
+                        willChange: 'transform',
                       }
-                    : undefined
+                    : {
+                        transform: 'translate3d(0px, 0px, 0px) scale(1)',
+                        transformOrigin: 'top left',
+                        willChange: 'transform',
+                      }
                 }
                 className="flex h-full w-full flex-col"
               >
