@@ -167,7 +167,9 @@ export default function App() {
   const [extensionSites, setExtensionSites] = useState<ExtensionSite[]>(() =>
     loadExtensionSites()
   );
-  const [runningExtensionId, setRunningExtensionId] = useState<string | null>(null);
+  const [mainExtensionId, setMainExtensionId] = useState<string | null>(null);
+  const [pinnedExtensionId, setPinnedExtensionId] = useState<string | null>(null);
+  const hasRunningExtension = Boolean(mainExtensionId || pinnedExtensionId);
 
   useEffect(() => {
     saveExtensionSites(extensionSites);
@@ -179,7 +181,46 @@ export default function App() {
 
   const handleRemoveExtensionSite = useCallback((id: string) => {
     setExtensionSites((prev) => prev.filter((s) => s.id !== id));
-    setRunningExtensionId((cur) => (cur === id ? null : cur));
+    setMainExtensionId((cur) => (cur === id ? null : cur));
+    setPinnedExtensionId((cur) => (cur === id ? null : cur));
+  }, []);
+
+  const handleSelectExtensionSite = useCallback(
+    (id: string) => {
+      if (id === pinnedExtensionId) {
+        setPinnedExtensionId(null);
+        setMainExtensionId(id);
+        return;
+      }
+      if (!pinnedExtensionId && mainExtensionId && mainExtensionId !== id) {
+        const curSite = extensionSites.find((s) => s.id === mainExtensionId);
+        const looksLikeMedia =
+          curSite &&
+          (curSite.id === 'ext_default_youtube_advance' ||
+            /youtube|music|spotify|radio|audio/i.test(`${curSite.name} ${curSite.url}`));
+        if (looksLikeMedia) {
+          setPinnedExtensionId(mainExtensionId);
+        }
+      }
+      setMainExtensionId(id);
+    },
+    [extensionSites, mainExtensionId, pinnedExtensionId]
+  );
+
+  const handleMinimizeExtensionToPopup = useCallback(() => {
+    if (!pinnedExtensionId && mainExtensionId) {
+      setPinnedExtensionId(mainExtensionId);
+      setMainExtensionId(null);
+    }
+    setActiveTab('chats');
+  }, [mainExtensionId, pinnedExtensionId]);
+
+  const handleStopMainExtension = useCallback(() => {
+    setMainExtensionId(null);
+  }, []);
+
+  const handleStopPinnedExtension = useCallback(() => {
+    setPinnedExtensionId(null);
   }, []);
 
   useEffect(() => {
@@ -601,7 +642,7 @@ export default function App() {
           <DesktopSidebar
             activeTab={activeTab}
             splitVoiceOpen={splitVoiceOpen}
-            extensionRunning={Boolean(runningExtensionId)}
+            extensionRunning={hasRunningExtension}
             currentUser={currentUser}
             totalUnread={totalUnread}
             onlineCount={onlineUsers.length}
@@ -610,8 +651,8 @@ export default function App() {
             isInstallable={isInstallable}
             onSelectTab={(tab) => {
               setSplitVoiceOpen(false);
-              if (tab === 'extensions' && activeTab === 'extensions' && !splitVoiceOpen && runningExtensionId) {
-                setActiveTab('chats');
+              if (tab === 'extensions' && activeTab === 'extensions' && !splitVoiceOpen && hasRunningExtension) {
+                handleMinimizeExtensionToPopup();
                 return;
               }
               setActiveTab(tab);
@@ -1105,15 +1146,15 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => {
-                    if (activeTab === 'extensions' && runningExtensionId) {
-                      setActiveTab('chats');
+                    if (activeTab === 'extensions' && hasRunningExtension) {
+                      handleMinimizeExtensionToPopup();
                     } else {
                       setActiveTab('extensions');
                     }
                   }}
                   aria-label={
-                    activeTab === 'extensions' && runningExtensionId
-                      ? 'Minimize extension to background'
+                    activeTab === 'extensions' && hasRunningExtension
+                      ? 'Minimize extension to popup'
                       : 'Open extensions'
                   }
                   className={`flex h-full flex-col items-center justify-center gap-0.5 transition-colors sm:flex-row sm:gap-2 ${
@@ -1128,9 +1169,9 @@ export default function App() {
                       strokeWidth={activeTab === 'extensions' ? 2.2 : 1.8}
                       aria-hidden="true"
                     />
-                    {runningExtensionId && (
+                    {hasRunningExtension && (
                       <span
-                        aria-label="Running in background"
+                        aria-label="Running in popup"
                         className="absolute -right-2 -top-1 flex items-center justify-center rounded-full bg-emerald-500 p-0.5 text-white shadow-xs"
                       >
                         <ChevronDown className="h-2.5 w-2.5" aria-hidden="true" />
@@ -1271,31 +1312,23 @@ export default function App() {
         </div>
       )}
 
-      {/* Persistent Extension Host (morphs to unoccluded floating PiP mini window when minimized so media never pauses) */}
+      {/* Persistent Extension Host (keeps pinned popup site live everywhere, even while using other extension sites) */}
       {!guestLocked &&
         !guestErased &&
         ((activeTab === 'extensions' && !activeThread && !splitVoiceOpen) ||
-          Boolean(runningExtensionId)) && (
+          hasRunningExtension) && (
           <ExtensionsView
             isVisible={activeTab === 'extensions' && !activeThread && !splitVoiceOpen}
             isDesktop={isDesktop}
             sites={extensionSites}
-            runningSiteId={runningExtensionId}
+            mainSiteId={mainExtensionId}
+            pinnedSiteId={pinnedExtensionId}
             onAddSite={handleAddExtensionSite}
             onRemoveSite={handleRemoveExtensionSite}
-            onSelectRunningSite={setRunningExtensionId}
-            onMinimizeToBackground={() => setActiveTab('chats')}
-            onRestoreFromBackground={() => {
-              setSplitVoiceOpen(false);
-              setActivePeerId(null);
-              setActiveTab('extensions');
-            }}
-            onCloseCompletely={() => {
-              setRunningExtensionId(null);
-              if (activeTab === 'extensions') {
-                setActiveTab('chats');
-              }
-            }}
+            onSelectSite={handleSelectExtensionSite}
+            onMinimizeToPopup={handleMinimizeExtensionToPopup}
+            onStopMainSite={handleStopMainExtension}
+            onStopPinnedSite={handleStopPinnedExtension}
           />
         )}
 
