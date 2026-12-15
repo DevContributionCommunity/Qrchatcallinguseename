@@ -239,6 +239,7 @@ export default function App() {
     guestLocked,
     splitVoiceOpen,
     activeTab,
+    onMinimizeExtension: handleMinimizeExtensionToPopup,
   });
   latestUiStateRef.current = {
     showInstallGuide,
@@ -248,6 +249,7 @@ export default function App() {
     guestLocked,
     splitVoiceOpen,
     activeTab,
+    onMinimizeExtension: handleMinimizeExtensionToPopup,
   };
 
   const desiredHistoryDepth =
@@ -327,7 +329,11 @@ export default function App() {
       }
       if (cur.activeTab !== 'chats') {
         prevDesiredDepthRef.current = Math.max(0, prevDesiredDepthRef.current - 1);
-        setActiveTab('chats');
+        if (cur.activeTab === 'extensions') {
+          cur.onMinimizeExtension();
+        } else {
+          setActiveTab('chats');
+        }
       }
     };
 

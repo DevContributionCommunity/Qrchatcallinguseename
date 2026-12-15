@@ -28,7 +28,10 @@ export default defineConfig(() => {
           theme_color: '#07070A',
           background_color: '#07070A',
           display: 'standalone',
-          orientation: 'portrait-primary',
+          display_override: ['standalone', 'minimal-ui'],
+          orientation: 'any',
+          categories: ['communication', 'social', 'utilities'],
+          prefer_related_applications: false,
           start_url: '/',
           scope: '/',
           icons: [
@@ -54,7 +57,13 @@ export default defineConfig(() => {
         },
         workbox: {
           importScripts: ['/sw-delivery.js'],
+          cleanupOutdatedCaches: true,
+          skipWaiting: true,
+          clientsClaim: true,
+          navigateFallback: 'index.html',
+          navigateFallbackDenylist: [/^\/api\//],
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
+          globIgnores: ['assets/aistudio/**'],
           runtimeCaching: [
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,

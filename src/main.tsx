@@ -7,6 +7,14 @@ import { applyAppearanceToDocument, loadAppearanceSettings } from './utils/theme
 
 applyAppearanceToDocument(loadAppearanceSettings());
 
-registerSW({ immediate: true });
+registerSW({
+  immediate: true,
+  onRegisteredSW(_swUrl, registration) {
+    if (!registration) return;
+    window.setInterval(() => {
+      void registration.update();
+    }, 60 * 60 * 1000);
+  },
+});
 
 createRoot(document.getElementById('root')!).render(<App />);
