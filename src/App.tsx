@@ -1271,19 +1271,7 @@ export default function App() {
         </div>
       )}
 
-      {/* Visual shield separating z-10 live Extension from z-20 BlinkQR chat UI without triggering occlusion throttling */}
-      {!guestLocked &&
-        !guestErased &&
-        Boolean(runningExtensionId) &&
-        !(activeTab === 'extensions' && !activeThread && !splitVoiceOpen) && (
-          <div
-            aria-hidden="true"
-            style={{ backgroundColor: 'var(--app-bg)', opacity: 0.999 }}
-            className="pointer-events-none fixed inset-0 z-[15]"
-          />
-        )}
-
-      {/* Persistent Extension Host (stays painted & foreground-active behind chat UI when minimized) */}
+      {/* Persistent Extension Host (morphs to unoccluded floating PiP mini window when minimized so media never pauses) */}
       {!guestLocked &&
         !guestErased &&
         ((activeTab === 'extensions' && !activeThread && !splitVoiceOpen) ||
@@ -1297,9 +1285,16 @@ export default function App() {
             onRemoveSite={handleRemoveExtensionSite}
             onSelectRunningSite={setRunningExtensionId}
             onMinimizeToBackground={() => setActiveTab('chats')}
+            onRestoreFromBackground={() => {
+              setSplitVoiceOpen(false);
+              setActivePeerId(null);
+              setActiveTab('extensions');
+            }}
             onCloseCompletely={() => {
               setRunningExtensionId(null);
-              setActiveTab('chats');
+              if (activeTab === 'extensions') {
+                setActiveTab('chats');
+              }
             }}
           />
         )}

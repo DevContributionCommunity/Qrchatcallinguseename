@@ -3,13 +3,19 @@ import {
   ExternalLink,
   Globe,
   Link2,
+  Maximize2,
   Plus,
   Puzzle,
   RotateCw,
   Trash2,
   X,
 } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import {
+  useRef,
+  useState,
+  type FormEvent,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
 import type { ExtensionSite } from '../types';
 import { deriveSiteName, normalizeExtensionUrl } from '../utils/extensionStorage';
 
@@ -22,8 +28,12 @@ interface ExtensionsViewProps {
   onRemoveSite: (id: string) => void;
   onSelectRunningSite: (id: string | null) => void;
   onMinimizeToBackground: () => void;
+  onRestoreFromBackground: () => void;
   onCloseCompletely: () => void;
 }
+
+const PIP_WIDTH = 172;
+const PIP_HEIGHT = 136;
 
 export function ExtensionsView({
   isVisible,
@@ -34,6 +44,7 @@ export function ExtensionsView({
   onRemoveSite,
   onSelectRunningSite,
   onMinimizeToBackground,
+  onRestoreFromBackground,
   onCloseCompletely,
 }: ExtensionsViewProps) {
   const [subTab, setSubTab] = useState<'sites' | 'url'>('sites');
@@ -41,8 +52,16 @@ export function ExtensionsView({
   const [nameInput, setNameInput] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
+  const [pipPos, setPipPos] = useState<{ x: number; y: number } | null>(null);
+  const dragStateRef = useRef<{
+    startX: number;
+    startY: number;
+    originX: number;
+    originY: number;
+  } | null>(null);
 
   const runningSite = sites.find((s) => s.id === runningSiteId) ?? null;
+  const isPip = !isVisible && Boolean(runningSite);
 
   const handleAddSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -81,13 +100,51 @@ export function ExtensionsView({
     onMinimizeToBackground();
   };
 
+  const handlePipPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (!isPip) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('button, a')) return;
+    const rect = e.currentTarget.parentElement?.getBoundingClientRect();
+    const originX = pipPos?.x ?? (rect ? rect.left : Math.max(8, window.innerWidth - PIP_WIDTH - 12));
+    const originY = pipPos?.y ?? (rect ? rect.top : 64);
+    dragStateRef.current = {
+      startX: e.clientX,
+      startY: e.clientY,
+      originX,
+      originY,
+    };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+
+  const handlePipPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = dragStateRef.current;
+    if (!drag || !isPip) return;
+    const maxX = Math.max(8, window.innerWidth - PIP_WIDTH - 8);
+    const maxY = Math.max(8, window.innerHeight - PIP_HEIGHT - 8);
+    const nextX = Math.min(maxX, Math.max(8, drag.originX + (e.clientX - drag.startX)));
+    const nextY = Math.min(maxY, Math.max(8, drag.originY + (e.clientY - drag.startY)));
+    setPipPos({ x: nextX, y: nextY });
+  };
+
+  const handlePipPointerUp = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (!dragStateRef.current) return;
+    dragStateRef.current = null;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+  };
+
   const boundsClass = isDesktop
     ? 'fixed inset-y-0 right-0 left-[528px] xl:left-[552px]'
     : 'fixed inset-x-0 top-0 pt-safe bottom-[calc(4rem+1px+env(safe-area-inset-bottom))]';
 
   const containerPositionClass = isVisible
     ? `${boundsClass} z-30 flex flex-col opacity-100`
-    : `${boundsClass} z-10 flex flex-col pointer-events-none select-none opacity-100`;
+    : isPip
+      ? `fixed z-[65] flex w-[172px] flex-col overflow-hidden rounded-2xl border shadow-2xl shadow-black/35 opacity-100 ${
+          pipPos ? '' : isDesktop ? 'bottom-5 right-5' : 'top-16 right-3'
+        }`
+      : 'pointer-events-none fixed inset-0 -z-50 overflow-hidden opacity-0';
 
   return (
     <section
@@ -95,21 +152,43 @@ export function ExtensionsView({
       style={{
         backgroundColor: 'var(--app-bg)',
         color: 'var(--app-text)',
+        borderColor: isPip ? 'var(--app-border)' : undefined,
+        ...(isPip && pipPos ? { left: `${pipPos.x}px`, top: `${pipPos.y}px` } : {}),
       }}
       className={containerPositionClass}
     >
-      {/* Top Bar: Extension Icon + Sites / URL buttons + Minimize (Dropdown) & Stop (Cross) */}
+      {/* Top Bar: Full header in Extension mode, or Slim Drag + Expand + Close bar in PiP mode */}
       <div
+        onPointerDown={handlePipPointerDown}
+        onPointerMove={handlePipPointerMove}
+        onPointerUp={handlePipPointerUp}
+        onPointerCancel={handlePipPointerUp}
         style={{
           backgroundColor: 'var(--app-surface)',
           borderColor: 'var(--app-border)',
         }}
-        className="relative z-20 flex h-11 shrink-0 items-center justify-between gap-2 border-b px-3 sm:px-4"
+        className={`relative z-20 flex shrink-0 items-center justify-between gap-1.5 border-b ${
+          isPip
+            ? 'h-7 cursor-grab select-none touch-none px-2 active:cursor-grabbing'
+            : 'h-11 px-3 sm:px-4'
+        }`}
       >
-        <div className="flex items-center gap-2">
-          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-violet-500/15 text-violet-600 dark:text-violet-300">
-            <Puzzle className="h-3.5 w-3.5" aria-hidden="true" />
-          </span>
+        <div className="flex min-w-0 items-center gap-1.5">
+          {isPip ? (
+            <div className="flex min-w-0 items-center gap-1.5">
+              <span
+                aria-hidden="true"
+                className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500 animate-pulse"
+              />
+              <span className="truncate text-[11px] font-semibold">
+                {runningSite?.name ?? 'Playing'}
+              </span>
+            </div>
+          ) : (
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-violet-500/15 text-violet-600 dark:text-violet-300">
+              <Puzzle className="h-3.5 w-3.5" aria-hidden="true" />
+            </span>
+          )}
 
           <div
             role="tablist"
@@ -118,7 +197,7 @@ export function ExtensionsView({
               backgroundColor: 'var(--app-surface-2)',
               borderColor: 'var(--app-border)',
             }}
-            className="grid grid-cols-2 gap-0.5 rounded-lg border p-0.5"
+            className={isPip ? 'hidden' : 'grid grid-cols-2 gap-0.5 rounded-lg border p-0.5'}
           >
             <button
               type="button"
@@ -152,69 +231,96 @@ export function ExtensionsView({
           </div>
         </div>
 
-        {/* Right Controls: Dropdown = Minimize & Keep Running in Background | Cross = Stop & Clear */}
+        {/* Right Controls: PiP shows Expand + Close; Full view shows Reload, New Tab, Dropdown Minimize, Close */}
         <div className="flex shrink-0 items-center gap-1">
-          {runningSite && (
+          {isPip ? (
             <>
               <button
                 type="button"
-                onClick={() => setReloadNonce((n) => n + 1)}
-                aria-label="Reload active site"
-                title="Reload site"
-                className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--app-text-muted)] transition-colors hover:bg-black/5 hover:text-[var(--app-text)] dark:hover:bg-white/10"
+                onClick={onRestoreFromBackground}
+                aria-label="Expand extension"
+                title="Expand"
+                className="flex h-5 w-5 items-center justify-center rounded-md text-[var(--app-text-muted)] transition-colors hover:bg-black/5 hover:text-[var(--app-text)] dark:hover:bg-white/10"
               >
-                <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
+                <Maximize2 className="h-3 w-3" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={onCloseCompletely}
+                aria-label="Close and stop extension"
+                title="Stop & close"
+                className="flex h-5 w-5 items-center justify-center rounded-md text-rose-500 transition-colors hover:bg-rose-500/15"
+              >
+                <X className="h-3 w-3" aria-hidden="true" />
+              </button>
+            </>
+          ) : (
+            <>
+              {runningSite && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setReloadNonce((n) => n + 1)}
+                    aria-label="Reload active site"
+                    title="Reload site"
+                    className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--app-text-muted)] transition-colors hover:bg-black/5 hover:text-[var(--app-text)] dark:hover:bg-white/10"
+                  >
+                    <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+
+                  <a
+                    href={runningSite.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label="Open site in new tab"
+                    title="Open in browser tab"
+                    className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--app-text-muted)] transition-colors hover:bg-black/5 hover:text-[var(--app-text)] dark:hover:bg-white/10"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                  </a>
+                </>
+              )}
+
+              <button
+                type="button"
+                onClick={handleMinimize}
+                aria-label={runningSite ? 'Minimize to floating player and keep playing' : 'Back to chats'}
+                title={runningSite ? 'Keep playing in mini window' : 'Minimize extension'}
+                className={`flex h-8 items-center gap-1 rounded-lg border px-2 text-[11px] font-medium transition-colors ${
+                  runningSite
+                    ? 'border-emerald-500/35 bg-emerald-500/12 text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300'
+                    : 'border-[var(--app-border)] bg-[var(--app-surface-2)] text-[var(--app-text-muted)] hover:text-[var(--app-text)]'
+                }`}
+              >
+                <ChevronDown className="h-4 w-4" aria-hidden="true" />
+                <span className="hidden sm:inline">
+                  {runningSite ? 'Background' : 'Minimize'}
+                </span>
               </button>
 
-              <a
-                href={runningSite.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                aria-label="Open site in new tab"
-                title="Open in browser tab"
-                className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--app-text-muted)] transition-colors hover:bg-black/5 hover:text-[var(--app-text)] dark:hover:bg-white/10"
-              >
-                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-              </a>
+              {runningSite && (
+                <button
+                  type="button"
+                  onClick={onCloseCompletely}
+                  aria-label="Close and stop background site"
+                  title="Stop & close site"
+                  className="flex h-8 w-8 items-center justify-center rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-600 transition-colors hover:bg-rose-500/20 dark:text-rose-300"
+                >
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              )}
             </>
-          )}
-
-          <button
-            type="button"
-            onClick={handleMinimize}
-            aria-label={runningSite ? 'Minimize and keep running in background' : 'Back to chats'}
-            title={runningSite ? 'Keep running in background' : 'Minimize extension'}
-            className={`flex h-8 items-center gap-1 rounded-lg border px-2 text-[11px] font-medium transition-colors ${
-              runningSite
-                ? 'border-emerald-500/35 bg-emerald-500/12 text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300'
-                : 'border-[var(--app-border)] bg-[var(--app-surface-2)] text-[var(--app-text-muted)] hover:text-[var(--app-text)]'
-            }`}
-          >
-            <ChevronDown className="h-4 w-4" aria-hidden="true" />
-            <span className="hidden sm:inline">
-              {runningSite ? 'Background' : 'Minimize'}
-            </span>
-          </button>
-
-          {runningSite && (
-            <button
-              type="button"
-              onClick={onCloseCompletely}
-              aria-label="Close and stop background site"
-              title="Stop & close site"
-              className="flex h-8 w-8 items-center justify-center rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-600 transition-colors hover:bg-rose-500/20 dark:text-rose-300"
-            >
-              <X className="h-3.5 w-3.5" aria-hidden="true" />
-            </button>
           )}
         </div>
       </div>
 
       <div className="relative flex min-h-0 flex-1 flex-col">
-        {/* SITES TAB: Always mounted while site runs so switching to URL tab or minimizing never pauses media */}
+        {/* SITES TAB: Always mounted so switching to URL tab or mini PiP never unmounts or pauses playback */}
         <div
           className={`flex min-h-0 flex-1 flex-col ${
-            subTab === 'sites' ? 'relative z-10' : 'pointer-events-none absolute inset-0 z-0'
+            isPip || subTab === 'sites'
+              ? 'relative z-10'
+              : 'pointer-events-none absolute inset-0 z-0'
           }`}
         >
           {/* Left-Right Scrollable Site Strip */}
@@ -223,7 +329,11 @@ export function ExtensionsView({
               backgroundColor: 'var(--app-surface)',
               borderColor: 'var(--app-border)',
             }}
-            className="flex shrink-0 items-center gap-1.5 overflow-x-auto border-b px-3 py-1.5"
+            className={
+              isPip
+                ? 'hidden'
+                : 'flex shrink-0 items-center gap-1.5 overflow-x-auto border-b px-3 py-1.5'
+            }
           >
             {sites.length === 0 ? (
               <button
@@ -265,51 +375,65 @@ export function ExtensionsView({
             )}
           </div>
 
-          {/* Embedded Site Viewport (stays foreground-painted behind chat UI when minimized via Dropdown) */}
-          <div className="relative flex min-h-0 flex-1 flex-col">
-            {runningSite ? (
-              <iframe
-                key={`${runningSite.id}-${reloadNonce}`}
-                src={runningSite.url}
-                title={runningSite.name}
-                allow="autoplay; encrypted-media; picture-in-picture; clipboard-read; clipboard-write; microphone; camera; fullscreen"
-                referrerPolicy="no-referrer-when-downgrade"
-                className="h-full w-full flex-1 border-0 bg-transparent"
-              />
-            ) : (
-              <div className="flex flex-1 flex-col items-center justify-center px-6 text-center">
-                <div
-                  style={{
-                    backgroundColor: 'var(--app-surface)',
-                    borderColor: 'var(--app-border)',
-                  }}
-                  className="flex h-12 w-12 items-center justify-center rounded-2xl border text-violet-500 dark:text-violet-300"
-                >
-                  <Puzzle className="h-5 w-5" aria-hidden="true" />
-                </div>
-                <p className="mt-3 text-sm font-semibold">
-                  {sites.length > 0 ? 'Tap a site above to open' : 'No extension sites yet'}
-                </p>
-                <p className="mt-1 max-w-xs text-xs text-[var(--app-text-muted)]">
-                  Use the down arrow to keep music or tools playing in the background, or X to stop completely.
-                </p>
-                {sites.length === 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setSubTab('url')}
-                    className="mt-4 flex h-9 items-center gap-1.5 rounded-xl bg-gradient-to-r from-violet-500 to-fuchsia-500 px-4 text-xs font-semibold text-white"
+          {/* Embedded Site Viewport: unoccluded live floating mini-window in PiP mode, full-height in Extension tab */}
+          <div
+            className={
+              isPip
+                ? 'relative h-[108px] w-[172px] overflow-hidden'
+                : 'relative flex min-h-0 flex-1 flex-col'
+            }
+          >
+            <div
+              className={
+                isPip
+                  ? 'flex h-[245px] w-[390px] origin-top-left scale-[0.441] flex-col'
+                  : 'flex h-full w-full flex-1 flex-col'
+              }
+            >
+              {runningSite ? (
+                <iframe
+                  key={`${runningSite.id}-${reloadNonce}`}
+                  src={runningSite.url}
+                  title={runningSite.name}
+                  allow="autoplay; encrypted-media; picture-in-picture; clipboard-read; clipboard-write; microphone; camera; fullscreen"
+                  referrerPolicy="no-referrer-when-downgrade"
+                  className="h-full w-full flex-1 border-0 bg-transparent"
+                />
+              ) : (
+                <div className="flex flex-1 flex-col items-center justify-center px-6 text-center">
+                  <div
+                    style={{
+                      backgroundColor: 'var(--app-surface)',
+                      borderColor: 'var(--app-border)',
+                    }}
+                    className="flex h-12 w-12 items-center justify-center rounded-2xl border text-violet-500 dark:text-violet-300"
                   >
-                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                    Add URL
-                  </button>
-                )}
-              </div>
-            )}
+                    <Puzzle className="h-5 w-5" aria-hidden="true" />
+                  </div>
+                  <p className="mt-3 text-sm font-semibold">
+                    {sites.length > 0 ? 'Tap a site above to open' : 'No extension sites yet'}
+                  </p>
+                  <p className="mt-1 max-w-xs text-xs text-[var(--app-text-muted)]">
+                    Use the down arrow to keep music or videos playing in a floating mini window while you chat, or X to stop.
+                  </p>
+                  {sites.length === 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setSubTab('url')}
+                      className="mt-4 flex h-9 items-center gap-1.5 rounded-xl bg-gradient-to-r from-violet-500 to-fuchsia-500 px-4 text-xs font-semibold text-white"
+                    >
+                      <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                      Add URL
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
         </div>
 
         {/* URL TAB: Add & Manage Saved URLs */}
-        {subTab === 'url' && (
+        {!isPip && subTab === 'url' && (
           <div
             style={{ backgroundColor: 'var(--app-bg)', opacity: 0.999 }}
             className="absolute inset-0 z-20 flex-1 overflow-y-auto p-4 sm:p-5"
