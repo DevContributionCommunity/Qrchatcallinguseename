@@ -4,6 +4,7 @@ import {
   Home,
   MessageSquare,
   Mic,
+  Phone,
   Puzzle,
   QrCode,
   ScanLine,
@@ -17,6 +18,7 @@ interface DesktopSidebarProps {
   activeTab: AppTab;
   splitVoiceOpen: boolean;
   extensionRunning?: boolean;
+  callRunning?: boolean;
   currentUser: UserProfile | null;
   totalUnread: number;
   onlineCount: number;
@@ -34,6 +36,7 @@ export function DesktopSidebar({
   activeTab,
   splitVoiceOpen,
   extensionRunning = false,
+  callRunning = false,
   currentUser,
   totalUnread,
   onlineCount,
@@ -77,6 +80,14 @@ export function DesktopSidebar({
       active: !splitVoiceOpen && activeTab === 'online',
       badge: onlineCount > 0 ? onlineCount : undefined,
       onClick: () => onSelectTab('online'),
+    },
+    {
+      id: 'calls',
+      label: 'Calls',
+      icon: Phone,
+      active: !splitVoiceOpen && activeTab === 'calls',
+      liveDot: callRunning,
+      onClick: () => onSelectTab('calls'),
     },
     {
       id: 'extensions',

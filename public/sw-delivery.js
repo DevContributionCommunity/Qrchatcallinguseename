@@ -270,7 +270,17 @@ self.addEventListener('push', (event) => {
       }
 
       const title = typeof data.title === 'string' && data.title ? data.title : 'BlinkQR';
-      const body = typeof data.body === 'string' && data.body ? data.body : 'New message received';
+      const kind = data.kind === 'call' ? 'call' : data.kind === 'image' ? 'image' : 'text';
+      const callId = typeof data.callId === 'string' && data.callId ? data.callId : null;
+      const callMode = data.callMode === 'video' ? 'video' : 'audio';
+      const body =
+        typeof data.body === 'string' && data.body
+          ? data.body
+          : kind === 'call'
+            ? callMode === 'video'
+              ? 'Incoming HD video call'
+              : 'Incoming HD audio call'
+            : 'New message received';
       const peerId = typeof data.peerId === 'string' && data.peerId ? data.peerId : null;
       const fromUsername =
         typeof data.fromUsername === 'string' && data.fromUsername ? data.fromUsername : null;
@@ -282,9 +292,40 @@ self.addEventListener('push', (event) => {
       const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
       for (const client of clients) {
         if (client.focused && client.visibilityState === 'visible') {
-          client.postMessage({ type: 'PUSH_RECEIVED', peerId });
+          if (kind === 'call') {
+            client.postMessage({ type: 'PUSH_CALL', peerId, callId, callMode });
+          } else {
+            client.postMessage({ type: 'PUSH_RECEIVED', peerId });
+          }
           return;
         }
+      }
+
+      if (kind === 'call') {
+        const callUrl = `/?callPeer=${encodeURIComponent(peerId || '')}&callId=${encodeURIComponent(callId || '')}&callMode=${encodeURIComponent(callMode)}&callName=${encodeURIComponent(title)}&callAction=open`;
+        await self.registration.showNotification(title, {
+          body,
+          icon: '/pwa-192x192.png',
+          badge: '/pwa-192x192.png',
+          tag: callId ? `blinkqr-call-${callId}` : peerId ? `blinkqr-call-${peerId}` : 'blinkqr-call',
+          renotify: true,
+          requireInteraction: true,
+          vibrate: [400, 200, 400, 200, 400, 200, 400],
+          actions: [
+            { action: 'answer', title: 'Answer' },
+            { action: 'decline', title: 'Decline' },
+          ],
+          data: {
+            kind: 'call',
+            url: callUrl,
+            peerId,
+            fromUsername,
+            callerName: title,
+            callId,
+            callMode,
+          },
+        });
+        return;
       }
 
       await self.registration.showNotification(title, {
@@ -307,6 +348,42 @@ self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const data = event.notification.data || {};
   const peerId = typeof data.peerId === 'string' && data.peerId ? data.peerId : null;
+  const kind = data.kind === 'call' ? 'call' : 'chat';
+  const callId = typeof data.callId === 'string' && data.callId ? data.callId : null;
+  const callMode = data.callMode === 'video' ? 'video' : 'audio';
+  const callerName = typeof data.callerName === 'string' ? data.callerName : '';
+  const action = event.action || 'open';
+
+  if (kind === 'call') {
+    const targetCallUrl = `/?callPeer=${encodeURIComponent(peerId || '')}&callId=${encodeURIComponent(callId || '')}&callMode=${encodeURIComponent(callMode)}&callName=${encodeURIComponent(callerName)}&callAction=${encodeURIComponent(action === 'answer' ? 'answer' : action === 'decline' ? 'decline' : 'open')}`;
+
+    event.waitUntil(
+      self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
+        for (const client of clients) {
+          client.postMessage({
+            type: 'CALL_NOTIFICATION_ACTION',
+            action: action === 'answer' ? 'answer' : action === 'decline' ? 'decline' : 'open',
+            peerId,
+            callId,
+            callMode,
+            callerName,
+          });
+          if (action !== 'decline' && 'focus' in client) {
+            return client.focus();
+          }
+          if (action === 'decline') {
+            return undefined;
+          }
+        }
+        if (action !== 'decline' && self.clients.openWindow) {
+          return self.clients.openWindow(targetCallUrl);
+        }
+        return undefined;
+      })
+    );
+    return;
+  }
+
   const targetUrl =
     typeof data.url === 'string' && data.url
       ? data.url

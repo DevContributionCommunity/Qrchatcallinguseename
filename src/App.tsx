@@ -4,6 +4,7 @@ import {
   Globe,
   MessageSquare,
   Mic,
+  Phone,
   Puzzle,
   QrCode,
   ScanLine,
@@ -12,6 +13,8 @@ import {
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { CallOverlay } from './components/CallOverlay';
+import { CallsView } from './components/CallsView';
 import { ChatDetailsPanel } from './components/ChatDetailsPanel';
 import { ChatHistoryView } from './components/ChatHistoryView';
 import { ChatRoomView } from './components/ChatRoomView';
@@ -26,6 +29,7 @@ import { SettingsModal } from './components/SettingsModal';
 import { SplitVoiceView } from './components/SplitVoiceView';
 import { useIsDesktop } from './hooks/useMediaQuery';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
+import { usePeerCall } from './hooks/usePeerCall';
 import { usePeerChat } from './hooks/usePeerChat';
 import { detectStandaloneMode, usePWAInstall } from './hooks/usePWAInstall';
 import { useUserProfile } from './hooks/useUserProfile';
@@ -261,6 +265,7 @@ export default function App() {
   if (hasRunningExtension) {
     hasLoadedExtensionRef.current = true;
   }
+  const prevDesiredDepthRef = useRef(0);
   const latestUiStateRef = useRef({
     showInstallGuide,
     showSettingsModal,
@@ -270,6 +275,8 @@ export default function App() {
     splitVoiceOpen,
     activeTab,
     onMinimizeExtension: handleMinimizeExtensionToPopup,
+    activeCallFull: false,
+    onMinimizeCall: () => {},
   });
   latestUiStateRef.current = {
     showInstallGuide,
@@ -280,47 +287,9 @@ export default function App() {
     splitVoiceOpen,
     activeTab,
     onMinimizeExtension: handleMinimizeExtensionToPopup,
+    activeCallFull: latestUiStateRef.current.activeCallFull,
+    onMinimizeCall: latestUiStateRef.current.onMinimizeCall,
   };
-
-  const desiredHistoryDepth =
-    isDesktop
-      ? 0
-      : (activeTab !== 'chats' ? 1 : 0) +
-        (splitVoiceOpen ? 1 : 0) +
-        (activePeerId && !guestLocked ? 1 : 0) +
-        (showProfileModal ? 1 : 0) +
-        (showSettingsModal ? 1 : 0) +
-        (showInstallGuide ? 1 : 0);
-
-  const prevDesiredDepthRef = useRef(desiredHistoryDepth);
-  useEffect(() => {
-    if (isDesktop) {
-      prevDesiredDepthRef.current = 0;
-      return;
-    }
-    const prev = prevDesiredDepthRef.current;
-    prevDesiredDepthRef.current = desiredHistoryDepth;
-    if (desiredHistoryDepth > prev) {
-      const diff = desiredHistoryDepth - prev;
-      for (let i = 0; i < diff; i++) {
-        pushedCountRef.current += 1;
-        window.history.pushState({ blinkqrLayer: pushedCountRef.current }, '');
-      }
-    } else if (
-      desiredHistoryDepth < prev &&
-      pushedCountRef.current > desiredHistoryDepth &&
-      !hasRunningExtension &&
-      !hasLoadedExtensionRef.current
-    ) {
-      // Closed via UI button or swipe gesture -> pop synthetic history entries silently.
-      // Never call history.go() once an Extension iframe has been used, because iframes share
-      // session history with window.history and history.go(-1) would back-navigate & stop playback.
-      const diff = pushedCountRef.current - desiredHistoryDepth;
-      pushedCountRef.current = desiredHistoryDepth;
-      ignoreNextPopRef.current += diff;
-      window.history.go(-diff);
-    }
-  }, [desiredHistoryDepth, hasRunningExtension, isDesktop]);
 
   useEffect(() => {
     const onPopState = () => {
@@ -330,6 +299,12 @@ export default function App() {
       }
 
       const cur = latestUiStateRef.current;
+      if (cur.activeCallFull) {
+        pushedCountRef.current = Math.max(0, pushedCountRef.current - 1);
+        prevDesiredDepthRef.current = Math.max(0, prevDesiredDepthRef.current - 1);
+        cur.onMinimizeCall();
+        return;
+      }
       // First give active ChatRoomView a chance to close an open photo lightbox / language picker / menu.
       if (cur.activePeerId && chatInnerBackRef.current && chatInnerBackRef.current()) {
         // Re-push to keep the chat entry on the stack since we only closed an inner overlay.
@@ -437,6 +412,9 @@ export default function App() {
     regeneratePeerId,
     broadcastProfileUpdate,
     retryNode,
+    getPeer,
+    sendCallPacket,
+    setCallHandlers,
   } = usePeerChat({
     isInstalled,
     isGuestSession: Boolean(initialTarget) && !detectStandaloneMode() && !currentUser,
@@ -450,6 +428,82 @@ export default function App() {
     onIncomingNotice: handleIncomingNotice,
     onPeerMigrated: handlePeerMigrated,
   });
+
+  const {
+    activeCall,
+    callMinimized,
+    setCallMinimized,
+    localStream,
+    remoteStream,
+    muted: callMuted,
+    videoOff: callVideoOff,
+    speakerOn: callSpeakerOn,
+    callError,
+    callHistory,
+    startCall,
+    answerCall,
+    declineCall,
+    endCall,
+    toggleMuted: toggleCallMuted,
+    toggleVideo: toggleCallVideo,
+    switchCamera: switchCallCamera,
+    toggleSpeaker: toggleCallSpeaker,
+    clearCallHistory,
+  } = usePeerCall({
+    ownPeerId,
+    displayName,
+    currentUser,
+    threads,
+    isGuestLocked: guestLocked || guestErased,
+    connectToPeer,
+    getPeer,
+    sendCallPacket,
+    setCallHandlers,
+  });
+
+  latestUiStateRef.current.activeCallFull = Boolean(activeCall && !callMinimized);
+  latestUiStateRef.current.onMinimizeCall = () => setCallMinimized(true);
+
+  const desiredHistoryDepth =
+    isDesktop
+      ? 0
+      : (activeTab !== 'chats' ? 1 : 0) +
+        (splitVoiceOpen ? 1 : 0) +
+        (activePeerId && !guestLocked ? 1 : 0) +
+        (showProfileModal ? 1 : 0) +
+        (showSettingsModal ? 1 : 0) +
+        (showInstallGuide ? 1 : 0) +
+        (activeCall && !callMinimized && !guestLocked ? 1 : 0);
+
+  useEffect(() => {
+    if (isDesktop) {
+      prevDesiredDepthRef.current = 0;
+      return;
+    }
+    const prev = prevDesiredDepthRef.current;
+    prevDesiredDepthRef.current = desiredHistoryDepth;
+    if (desiredHistoryDepth > prev) {
+      const diff = desiredHistoryDepth - prev;
+      for (let i = 0; i < diff; i++) {
+        pushedCountRef.current += 1;
+        window.history.pushState({ blinkqrLayer: pushedCountRef.current }, '');
+      }
+    } else if (
+      desiredHistoryDepth < prev &&
+      pushedCountRef.current > desiredHistoryDepth &&
+      !hasRunningExtension &&
+      !hasLoadedExtensionRef.current &&
+      !activeCall
+    ) {
+      // Closed via UI button or swipe gesture -> pop synthetic history entries silently.
+      // Never call history.go() once an Extension iframe has been used, because iframes share
+      // session history with window.history and history.go(-1) would back-navigate & stop playback.
+      const diff = pushedCountRef.current - desiredHistoryDepth;
+      pushedCountRef.current = desiredHistoryDepth;
+      ignoreNextPopRef.current += diff;
+      window.history.go(-diff);
+    }
+  }, [activeCall, desiredHistoryDepth, hasRunningExtension, isDesktop]);
 
   const handleUpdateProfile = useCallback(
     async (nextUsername: string, nextDisplayName: string) => {
@@ -686,6 +740,7 @@ export default function App() {
             activeTab={activeTab}
             splitVoiceOpen={splitVoiceOpen}
             extensionRunning={hasRunningExtension}
+            callRunning={Boolean(activeCall)}
             currentUser={currentUser}
             totalUnread={totalUnread}
             onlineCount={onlineUsers.length}
@@ -827,6 +882,30 @@ export default function App() {
                   allUsers={allOtherUsers}
                   onStartChatWithUser={handleStartChatWithUser}
                   onOpenProfileModal={() => setShowProfileModal(true)}
+                />
+              </div>
+            ) : activeTab === 'calls' ? (
+              <div className="flex-1 overflow-y-auto">
+                <CallsView
+                  threads={sortedThreads}
+                  connectionStates={connectionStates}
+                  directory={directory}
+                  callHistory={callHistory}
+                  activeCallPeerId={activeCall?.peerId ?? null}
+                  isThreadNotifOn={(t) => {
+                    void notifAllowVersion;
+                    return isPeerNotificationAllowed(
+                      currentUser?.username ?? null,
+                      t.peerId,
+                      t.peerUsername
+                    );
+                  }}
+                  onToggleThreadNotif={(t) =>
+                    void handleTogglePeerNotifications(t.peerId, t.peerUsername)
+                  }
+                  onStartCall={(peerId, mode) => void startCall(peerId, mode)}
+                  onClearHistory={clearCallHistory}
+                  onOpenChats={() => setActiveTab('chats')}
                 />
               </div>
             ) : activeTab === 'qr' ? (
@@ -1092,6 +1171,29 @@ export default function App() {
                   onOpenProfileModal={() => setShowProfileModal(true)}
                 />
               )}
+              {activeTab === 'calls' && (
+                <CallsView
+                  threads={sortedThreads}
+                  connectionStates={connectionStates}
+                  directory={directory}
+                  callHistory={callHistory}
+                  activeCallPeerId={activeCall?.peerId ?? null}
+                  isThreadNotifOn={(t) => {
+                    void notifAllowVersion;
+                    return isPeerNotificationAllowed(
+                      currentUser?.username ?? null,
+                      t.peerId,
+                      t.peerUsername
+                    );
+                  }}
+                  onToggleThreadNotif={(t) =>
+                    void handleTogglePeerNotifications(t.peerId, t.peerUsername)
+                  }
+                  onStartCall={(peerId, mode) => void startCall(peerId, mode)}
+                  onClearHistory={clearCallHistory}
+                  onOpenChats={() => setActiveTab('chats')}
+                />
+              )}
               {activeTab === 'qr' && (
                 <div className="flex flex-1 flex-col justify-center">
                   <MyQRView
@@ -1120,7 +1222,7 @@ export default function App() {
             </main>
           )}
 
-          {/* Bottom Tab Bar: Chats · Online · Extension · Settings */}
+          {/* Bottom Tab Bar: Chats · Online · Calls · Extension · Settings */}
           {!activeThread && (
             <nav
               aria-label="Bottom Navigation"
@@ -1130,7 +1232,7 @@ export default function App() {
               }}
               className="pb-safe fixed bottom-0 left-0 right-0 z-40 border-t backdrop-blur-md"
             >
-              <div className="mx-auto grid h-16 max-w-2xl grid-cols-4 items-center px-1 sm:px-5">
+              <div className="mx-auto grid h-16 max-w-2xl grid-cols-5 items-center px-0.5 sm:px-5">
                 <button
                   type="button"
                   onClick={() => setActiveTab('chats')}
@@ -1152,7 +1254,7 @@ export default function App() {
                       </span>
                     )}
                   </span>
-                  <span className="text-[11px] font-medium sm:text-sm">Chats</span>
+                  <span className="text-[10px] font-medium sm:text-sm">Chats</span>
                   {totalUnread > 0 && (
                     <span className="hidden rounded-full bg-fuchsia-500/20 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-fuchsia-700 dark:text-fuchsia-200 sm:inline">
                       {totalUnread}
@@ -1179,11 +1281,37 @@ export default function App() {
                       {onlineUsers.length}
                     </span>
                   </span>
-                  <span className="text-[11px] font-medium sm:text-sm">Online</span>
+                  <span className="text-[10px] font-medium sm:text-sm">Online</span>
                   <span className="hidden items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-emerald-700 dark:text-emerald-300 sm:inline-flex">
                     <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
                     {onlineUsers.length}
                   </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('calls')}
+                  aria-label="Open calls"
+                  className={`flex h-full flex-col items-center justify-center gap-0.5 transition-colors sm:flex-row sm:gap-2 ${
+                    activeTab === 'calls'
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : 'text-[var(--app-text-muted)] hover:text-[var(--app-text)]'
+                  }`}
+                >
+                  <span className="relative">
+                    <Phone
+                      className="h-5 w-5"
+                      strokeWidth={activeTab === 'calls' ? 2.2 : 1.8}
+                      aria-hidden="true"
+                    />
+                    {activeCall && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute -right-1 -top-0.5 h-2 w-2 rounded-full bg-emerald-500 animate-pulse"
+                      />
+                    )}
+                  </span>
+                  <span className="text-[10px] font-medium sm:text-sm">Calls</span>
                 </button>
 
                 <button
@@ -1221,7 +1349,7 @@ export default function App() {
                       </span>
                     )}
                   </span>
-                  <span className="text-[11px] font-medium sm:text-sm">Extension</span>
+                  <span className="text-[10px] font-medium sm:text-sm">Extension</span>
                 </button>
 
                 <button
@@ -1247,7 +1375,7 @@ export default function App() {
                       />
                     )}
                   </span>
-                  <span className="text-[11px] font-medium sm:text-sm">Settings</span>
+                  <span className="text-[10px] font-medium sm:text-sm">Settings</span>
                 </button>
               </div>
             </nav>
@@ -1420,6 +1548,37 @@ export default function App() {
       {/* Fallback Install Instructions Sheet */}
       {showInstallGuide && (
         <InstallGuideModal isIOS={isIOS} onClose={() => setShowInstallGuide(false)} />
+      )}
+
+      {/* HD Audio & Video Call Overlay */}
+      {activeCall && !guestLocked && !guestErased && (
+        <CallOverlay
+          call={activeCall}
+          minimized={callMinimized}
+          localStream={localStream}
+          remoteStream={remoteStream}
+          muted={callMuted}
+          videoOff={callVideoOff}
+          speakerOn={callSpeakerOn}
+          onSetMinimized={setCallMinimized}
+          onAnswer={() => void answerCall()}
+          onDecline={declineCall}
+          onEnd={endCall}
+          onToggleMuted={toggleCallMuted}
+          onToggleVideo={() => void toggleCallVideo()}
+          onSwitchCamera={() => void switchCallCamera()}
+          onToggleSpeaker={toggleCallSpeaker}
+        />
+      )}
+
+      {/* Call Status Notice */}
+      {callError && (
+        <div
+          role="status"
+          className="fixed left-1/2 top-16 z-[85] -translate-x-1/2 rounded-xl border border-rose-500/40 bg-zinc-950/92 px-4 py-2 text-xs font-medium text-rose-200 shadow-2xl backdrop-blur-md"
+        >
+          {callError}
+        </div>
       )}
     </div>
   );

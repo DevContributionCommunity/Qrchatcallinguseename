@@ -1,4 +1,4 @@
-import Peer, { type DataConnection } from 'peerjs';
+import Peer, { type DataConnection, type MediaConnection } from 'peerjs';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   ChatMessage,
@@ -105,8 +105,23 @@ const ICE_SERVERS: RTCIceServer[] = [
   { urls: 'stun:stun.l.google.com:19302' },
   { urls: 'stun:stun1.l.google.com:19302' },
   { urls: 'stun:stun2.l.google.com:19302' },
+  { urls: 'stun:stun3.l.google.com:19302' },
+  { urls: 'stun:stun4.l.google.com:19302' },
   { urls: 'stun:stun.cloudflare.com:3478' },
 ];
+
+export type CallWirePacket = Extract<
+  WirePacket,
+  {
+    type:
+      | 'call-invite'
+      | 'call-ringing'
+      | 'call-accept'
+      | 'call-decline'
+      | 'call-hangup'
+      | 'call-media-state';
+  }
+>;
 
 function isConnHealthy(conn: DataConnection | undefined): boolean {
   if (!conn || !conn.open) return false;
@@ -314,6 +329,10 @@ export function usePeerChat({
   const getDirectorySnapshotRef = useRef(getDirectorySnapshot);
   const onPeerMigratedRef = useRef(onPeerMigrated);
   const notifiedIdsRef = useRef<Set<string>>(new Set());
+  const callHandlersRef = useRef<{
+    onCallPacket: (peerId: string, packet: CallWirePacket) => void;
+    onIncomingMediaCall: (mediaCall: MediaConnection) => void;
+  } | null>(null);
 
   activePeerRef.current = activePeerId;
   activeOwnerKeyRef.current = activeOwnerKey;
@@ -1984,6 +2003,15 @@ export function usePeerChat({
           setTypingIndicator(peerId, Boolean(packet.active));
           break;
         }
+        case 'call-invite':
+        case 'call-ringing':
+        case 'call-accept':
+        case 'call-decline':
+        case 'call-hangup':
+        case 'call-media-state': {
+          callHandlersRef.current?.onCallPacket(peerId, packet);
+          break;
+        }
       }
     },
     [applyChecklistToggle, applyRemoteProfileUpdate, ensureThread, notifySystemForIncoming, runMessageTranslation, setThreads, setTypingIndicator]
@@ -2561,6 +2589,14 @@ export function usePeerChat({
         return;
       }
       attachConnection(conn, true);
+    });
+
+    peer.on('call', (mediaCall) => {
+      if (disposed) {
+        mediaCall.close();
+        return;
+      }
+      callHandlersRef.current?.onIncomingMediaCall(mediaCall);
     });
 
     peer.on('disconnected', () => {
@@ -3818,6 +3854,34 @@ export function usePeerChat({
     setPeerEpoch((n) => n + 1);
   }, []);
 
+  const getPeer = useCallback(() => peerRef.current, []);
+
+  const sendCallPacket = useCallback(
+    (peerId: string, packet: CallWirePacket): boolean => {
+      const conn = connsRef.current.get(peerId);
+      if (conn && isConnHealthy(conn)) {
+        try {
+          conn.send(packet);
+          return true;
+        } catch {
+          return false;
+        }
+      }
+      return false;
+    },
+    []
+  );
+
+  const setCallHandlers = useCallback(
+    (handlers: {
+      onCallPacket: (peerId: string, packet: CallWirePacket) => void;
+      onIncomingMediaCall: (mediaCall: MediaConnection) => void;
+    } | null) => {
+      callHandlersRef.current = handlers;
+    },
+    []
+  );
+
   return {
     ownPeerId,
     displayName,
@@ -3847,5 +3911,8 @@ export function usePeerChat({
     regeneratePeerId,
     broadcastProfileUpdate,
     retryNode,
+    getPeer,
+    sendCallPacket,
+    setCallHandlers,
   };
 }

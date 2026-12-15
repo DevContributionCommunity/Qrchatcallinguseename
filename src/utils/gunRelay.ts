@@ -1351,3 +1351,124 @@ export async function isRemotePushAllowedInGun(
     }
   });
 }
+
+export type GunCallSignalType = 'invite' | 'ringing' | 'accept' | 'decline' | 'hangup';
+
+export interface GunCallSignal {
+  callId: string;
+  type: GunCallSignalType;
+  mode: 'audio' | 'video';
+  fromUsername: string;
+  fromDisplayName: string;
+  fromPeerId: string;
+  toUsername: string;
+  toPeerId: string;
+  ts: number;
+}
+
+export function pushCallSignalToGun(signal: GunCallSignal): Promise<boolean> {
+  const toUser = signal.toUsername.trim().toLowerCase();
+  const fromUser = signal.fromUsername.trim().toLowerCase();
+  if (!toUser || !fromUser || !signal.callId) return Promise.resolve(false);
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return Promise.resolve(false);
+
+  return trackGunWrite(
+    (async () => {
+      await ensureRelayConnected(1400);
+      const key = `${signal.callId}_${signal.type}`;
+      await gunPutWithTimeout(
+        getGunRoot().get('calls').get(toUser).get(key),
+        {
+          callId: signal.callId,
+          type: signal.type,
+          mode: signal.mode,
+          fromUsername: fromUser,
+          fromDisplayName: (signal.fromDisplayName || fromUser).slice(0, 28),
+          fromPeerId: signal.fromPeerId,
+          toUsername: toUser,
+          toPeerId: signal.toPeerId,
+          ts: signal.ts || Date.now(),
+        },
+        900
+      );
+      return true;
+    })()
+  );
+}
+
+export function subscribeCallSignalsFromGun(
+  username: string,
+  onSignal: (signal: GunCallSignal) => void
+): () => void {
+  const clean = username.trim().toLowerCase();
+  if (!clean) return () => {};
+
+  let disposed = false;
+  const seenKeys = new Set<string>();
+  const callsNode = getGunRoot().get('calls').get(clean);
+  forceGunReconnect();
+
+  const handleRaw = (raw: unknown) => {
+    if (disposed || !raw || typeof raw !== 'object') return;
+    const rec = raw as Record<string, unknown>;
+    const callId = typeof rec.callId === 'string' ? rec.callId : '';
+    const type = typeof rec.type === 'string' ? (rec.type as GunCallSignalType) : null;
+    const toUsername = typeof rec.toUsername === 'string' ? rec.toUsername.toLowerCase() : '';
+    const fromUsername = typeof rec.fromUsername === 'string' ? rec.fromUsername.toLowerCase() : '';
+    const ts = typeof rec.ts === 'number' ? rec.ts : 0;
+
+    if (!callId || !type || toUsername !== clean || !fromUsername || !ts) return;
+    if (Date.now() - ts > 75_000) return;
+
+    const dedupeKey = `${callId}_${type}`;
+    if (seenKeys.has(dedupeKey)) return;
+    seenKeys.add(dedupeKey);
+
+    onSignal({
+      callId,
+      type,
+      mode: rec.mode === 'video' ? 'video' : 'audio',
+      fromUsername,
+      fromDisplayName:
+        typeof rec.fromDisplayName === 'string' && rec.fromDisplayName
+          ? rec.fromDisplayName
+          : `@${fromUsername}`,
+      fromPeerId:
+        typeof rec.fromPeerId === 'string' && rec.fromPeerId
+          ? rec.fromPeerId
+          : `bqr-u-${fromUsername}`,
+      toUsername: clean,
+      toPeerId:
+        typeof rec.toPeerId === 'string' && rec.toPeerId ? rec.toPeerId : `bqr-u-${clean}`,
+      ts,
+    });
+  };
+
+  const sub = callsNode.map().on(handleRaw);
+  const refresh = () => {
+    if (disposed || (typeof navigator !== 'undefined' && !navigator.onLine)) return;
+    forceGunReconnect();
+    callsNode.map().once(handleRaw);
+  };
+  const initTimer = window.setTimeout(refresh, 350);
+  const pollTimer = window.setInterval(refresh, 2500);
+  const onOnline = () => refresh();
+  const onVis = () => {
+    if (document.visibilityState === 'visible') refresh();
+  };
+  window.addEventListener('online', onOnline);
+  document.addEventListener('visibilitychange', onVis);
+
+  return () => {
+    disposed = true;
+    window.clearTimeout(initTimer);
+    window.clearInterval(pollTimer);
+    window.removeEventListener('online', onOnline);
+    document.removeEventListener('visibilitychange', onVis);
+    try {
+      (sub as unknown as { off?: () => void })?.off?.();
+    } catch {
+      // Ignore off error
+    }
+  };
+}

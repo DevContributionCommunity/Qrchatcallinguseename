@@ -116,18 +116,32 @@ export default async function handler(req: VercelReq, res: VercelRes) {
     peerId?: unknown;
     fromUsername?: unknown;
     kind?: unknown;
+    callId?: unknown;
+    callMode?: unknown;
   };
   const title =
     typeof rawPayload.title === 'string' && rawPayload.title.trim()
       ? rawPayload.title.trim().slice(0, 64)
       : 'BlinkQR';
-  const kind = rawPayload.kind === 'image' ? 'image' : 'text';
+  const kind =
+    rawPayload.kind === 'call'
+      ? 'call'
+      : rawPayload.kind === 'image'
+        ? 'image'
+        : 'text';
+  const callMode = rawPayload.callMode === 'video' ? 'video' : 'audio';
+  const rawCallId = typeof rawPayload.callId === 'string' ? rawPayload.callId.trim() : '';
+  const callId = /^[a-zA-Z0-9_-]{4,64}$/.test(rawCallId) ? rawCallId : undefined;
   const textBody =
-    kind === 'image'
-      ? 'Sent you a photo'
-      : typeof rawPayload.body === 'string' && rawPayload.body.trim()
-        ? rawPayload.body.trim().slice(0, 200)
-        : 'New message received';
+    kind === 'call'
+      ? callMode === 'video'
+        ? 'Incoming HD video call'
+        : 'Incoming HD audio call'
+      : kind === 'image'
+        ? 'Sent you a photo'
+        : typeof rawPayload.body === 'string' && rawPayload.body.trim()
+          ? rawPayload.body.trim().slice(0, 200)
+          : 'New message received';
   const rawPeerId = typeof rawPayload.peerId === 'string' ? rawPayload.peerId.trim() : '';
   const peerId = /^[a-zA-Z0-9_-]{4,48}$/.test(rawPeerId) ? rawPeerId : undefined;
   const rawFromUser =
@@ -138,8 +152,15 @@ export default async function handler(req: VercelReq, res: VercelRes) {
     setVapidDetails(subject, publicKey, privateKey);
     await sendNotification(
       { endpoint, keys: { p256dh, auth } },
-      JSON.stringify({ title, body: textBody, peerId, fromUsername, kind }),
-      { TTL: 86_400, urgency: 'high' }
+      JSON.stringify({
+        title,
+        body: textBody,
+        peerId,
+        fromUsername,
+        kind,
+        ...(kind === 'call' ? { callId, callMode } : {}),
+      }),
+      { TTL: kind === 'call' ? 60 : 86_400, urgency: 'high' }
     );
     sendJson(res, 200, { ok: true });
   } catch (err) {

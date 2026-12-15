@@ -121,7 +121,43 @@ export type PeerConnectionState =
 
 export type NodeStatus = 'initializing' | 'ready' | 'offline' | 'error';
 
-export type AppTab = 'qr' | 'scan' | 'chats' | 'online' | 'extensions';
+export type AppTab = 'qr' | 'scan' | 'chats' | 'online' | 'calls' | 'extensions';
+
+export type CallMode = 'audio' | 'video';
+
+export type CallPhase =
+  | 'outgoing'
+  | 'incoming'
+  | 'connecting'
+  | 'connected'
+  | 'reconnecting';
+
+export interface CallRecord {
+  id: string;
+  peerId: string;
+  peerName: string;
+  peerUsername?: string;
+  mode: CallMode;
+  direction: 'outgoing' | 'incoming';
+  status: 'answered' | 'missed' | 'declined' | 'ended';
+  startedAt: number;
+  durationSec?: number;
+}
+
+export interface ActiveCallSession {
+  callId: string;
+  peerId: string;
+  peerName: string;
+  peerUsername?: string;
+  mode: CallMode;
+  direction: 'outgoing' | 'incoming';
+  phase: CallPhase;
+  startedAt: number;
+  connectedAt?: number;
+  remoteMuted?: boolean;
+  remoteVideoOff?: boolean;
+  statusText?: string;
+}
 
 export interface ExtensionSite {
   id: string;
@@ -208,7 +244,20 @@ export type WirePacket =
   | { type: 'ack'; id: string }
   | { type: 'delete'; id: string }
   | { type: 'clear' }
-  | { type: 'typing'; active: boolean };
+  | { type: 'typing'; active: boolean }
+  | {
+      type: 'call-invite';
+      callId: string;
+      mode: CallMode;
+      ts: number;
+      name?: string;
+      username?: string;
+    }
+  | { type: 'call-ringing'; callId: string }
+  | { type: 'call-accept'; callId: string; mode: CallMode }
+  | { type: 'call-decline'; callId: string; reason?: 'declined' | 'busy' }
+  | { type: 'call-hangup'; callId: string }
+  | { type: 'call-media-state'; callId: string; muted: boolean; videoOff: boolean };
 
 export interface ParsedPeerTarget {
   peerId: string;

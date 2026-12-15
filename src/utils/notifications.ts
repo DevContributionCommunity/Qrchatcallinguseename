@@ -385,7 +385,9 @@ export async function sendRemoteWebPush(params: {
   title: string;
   body: string;
   peerId: string;
-  kind: 'text' | 'image';
+  kind: 'text' | 'image' | 'call';
+  callId?: string;
+  callMode?: 'audio' | 'video';
 }): Promise<void> {
   if (typeof navigator !== 'undefined' && !navigator.onLine) return;
   const cleanUser = params.toUsername.trim().toLowerCase();
@@ -407,10 +409,20 @@ export async function sendRemoteWebPush(params: {
         subscription,
         payload: {
           title: params.title,
-          body: params.kind === 'image' ? 'Sent you a photo' : params.body,
+          body:
+            params.kind === 'call'
+              ? params.callMode === 'video'
+                ? 'Incoming HD video call'
+                : 'Incoming HD audio call'
+              : params.kind === 'image'
+                ? 'Sent you a photo'
+                : params.body,
           peerId: params.peerId,
           fromUsername: cleanFrom,
           kind: params.kind,
+          ...(params.kind === 'call'
+            ? { callId: params.callId, callMode: params.callMode || 'audio' }
+            : {}),
         },
       }),
     });
@@ -563,4 +575,61 @@ export async function showChatSystemNotification(params: {
     },
     params.peerId
   );
+}
+
+export async function showIncomingCallSystemNotification(params: {
+  callId: string;
+  peerId: string;
+  callerName: string;
+  mode: 'audio' | 'video';
+}): Promise<void> {
+  if (!isNotificationsActive()) return;
+
+  const callUrl = `/?callPeer=${encodeURIComponent(params.peerId)}&callId=${encodeURIComponent(
+    params.callId
+  )}&callMode=${encodeURIComponent(params.mode)}&callName=${encodeURIComponent(
+    params.callerName
+  )}&callAction=open`;
+
+  const opts = {
+    body: params.mode === 'video' ? 'Incoming HD video call' : 'Incoming HD audio call',
+    icon: '/pwa-192x192.png',
+    badge: '/pwa-192x192.png',
+    tag: `blinkqr-call-${params.callId}`,
+    renotify: true,
+    requireInteraction: true,
+    vibrate: [400, 200, 400, 200, 400],
+    actions: [
+      { action: 'answer', title: 'Answer' },
+      { action: 'decline', title: 'Decline' },
+    ],
+    data: {
+      kind: 'call',
+      url: callUrl,
+      peerId: params.peerId,
+      callerName: params.callerName,
+      callId: params.callId,
+      callMode: params.mode,
+    },
+  } as NotificationOptions & {
+    vibrate?: number[];
+    renotify?: boolean;
+    actions?: Array<{ action: string; title: string }>;
+  };
+
+  await dispatchSystemNotification(params.callerName || 'Incoming call', opts, params.peerId);
+}
+
+export async function closeCallSystemNotification(callId: string): Promise<void> {
+  if (!callId) return;
+  const reg = await getReadyServiceWorker(500);
+  if (!reg || typeof reg.getNotifications !== 'function') return;
+  try {
+    const notifications = await reg.getNotifications({ tag: `blinkqr-call-${callId}` });
+    for (const n of notifications) {
+      n.close();
+    }
+  } catch {
+    // Ignore close errors
+  }
 }
